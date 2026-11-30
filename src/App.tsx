@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { PhoneFrame } from './components/PhoneFrame';
 import { HomeScreen } from './components/HomeScreen';
 import { ChatView } from './components/ChatView';
@@ -110,6 +110,8 @@ const DEFAULT_SETTINGS: AppSettings = {
 export default function App() {
   const [activeTab, setActiveTab] = useState<'home' | 'chat' | 'settings'>('home');
   const [isLoading, setIsLoading] = useState(false);
+  // Synchronous guard prevents rapid duplicate sends before React state updates.
+  const chatSendLockRef = useRef(false);
   const [isLocked, setIsLocked] = useState(false);
 
   // Notification state
@@ -273,6 +275,9 @@ export default function App() {
 
   // Send message to backend
   const handleSendMessage = async (text: string) => {
+    if (chatSendLockRef.current) return;
+    chatSendLockRef.current = true;
+
     const userMsgId = 'msg-' + Date.now();
     const newMsg: Message = {
       id: userMsgId,
@@ -338,14 +343,17 @@ export default function App() {
       };
       setMessages((prev) => [...prev, fallbackMsg]);
     } finally {
+      chatSendLockRef.current = false;
       setIsLoading(false);
     }
   };
 
   // Retry failed message
   const handleRetryMessage = async (messageId: string) => {
+    if (chatSendLockRef.current) return;
     const targetMsg = messages.find((m) => m.id === messageId);
     if (!targetMsg || isLoading) return;
+    chatSendLockRef.current = true;
 
     setMessages((prev) =>
       prev.map((m) =>
@@ -395,6 +403,7 @@ export default function App() {
         )
       );
     } finally {
+      chatSendLockRef.current = false;
       setIsLoading(false);
     }
   };
