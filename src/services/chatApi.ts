@@ -1,3 +1,11 @@
+export function createChatRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const random = Math.random() * 16 | 0;
+    return (char === 'x' ? random : (random & 0x3 | 0x8)).toString(16);
+  });
+}
+
 export interface ChatApiResponse {
   reply?: string;
   reasoning?: string;
@@ -12,7 +20,8 @@ const API_ENDPOINT = 'https://tea-backend-one.vercel.app/chat';
  */
 export async function sendChatMessage(
   message: string,
-  sessionId: number = 1
+  sessionId: number = 1,
+  requestId: string
 ): Promise<{ reply: string; reasoning: string }> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 120000); // 120s timeout
@@ -26,6 +35,7 @@ export async function sendChatMessage(
       body: JSON.stringify({
         message: message.trim(),
         sessionId: Number(sessionId) || 1,
+        requestId,
       }),
       signal: controller.signal,
     });
