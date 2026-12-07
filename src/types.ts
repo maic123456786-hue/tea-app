@@ -4,6 +4,7 @@ export type { PhotoWidgetItem, AnniversaryData };
 
 export interface Message {
   id: string;
+  requestId?: string;
   sender: 'user' | 'tea';
   text: string;
   reasoning?: string;
