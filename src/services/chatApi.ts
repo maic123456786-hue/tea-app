@@ -21,7 +21,7 @@ const API_ENDPOINT = 'https://tea-backend-one.vercel.app/chat';
 export async function sendChatMessage(
   message: string,
   sessionId: number = 1,
-  requestId: string
+  requestId: string = createChatRequestId()
 ): Promise<{ reply: string; reasoning: string }> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 120000); // 120s timeout
