@@ -37,7 +37,7 @@ import {
   AnniversaryData,
   AI_MOODS,
 } from './constants/assets';
-import { sendChatMessage } from './services/chatApi';
+import { createChatRequestId, sendChatMessage } from './services/chatApi';
 import { soundManager } from './utils/audio';
 
 const STORAGE_KEY_MESSAGES = 'tea_app_messages_v5';
@@ -279,8 +279,10 @@ export default function App() {
     chatSendLockRef.current = true;
 
     const userMsgId = 'msg-' + Date.now();
+    const requestId = createChatRequestId();
     const newMsg: Message = {
       id: userMsgId,
+      requestId,
       sender: 'user',
       text,
       timestamp: Date.now(),
@@ -291,7 +293,7 @@ export default function App() {
     setIsLoading(true);
 
     try {
-      const { reply, reasoning } = await sendChatMessage(text, settings.sessionId);
+      const { reply, reasoning } = await sendChatMessage(text, settings.sessionId, requestId);
 
       // Random matching mood based on tea response
       const randomMood = AI_MOODS[Math.floor(Math.random() * AI_MOODS.length)];
@@ -354,18 +356,19 @@ export default function App() {
     const targetMsg = messages.find((m) => m.id === messageId);
     if (!targetMsg || isLoading) return;
     chatSendLockRef.current = true;
+    const requestId = targetMsg.requestId || createChatRequestId();
 
     setMessages((prev) =>
       prev.map((m) =>
         m.id === messageId
-          ? { ...m, status: 'sending', errorMessage: undefined }
+          ? { ...m, requestId, status: 'sending', errorMessage: undefined }
           : m
       )
     );
     setIsLoading(true);
 
     try {
-      const reply = await sendChatMessage(targetMsg.text, settings.sessionId);
+      const { reply, reasoning } = await sendChatMessage(targetMsg.text, settings.sessionId, requestId);
 
       const randomMood = AI_MOODS[Math.floor(Math.random() * AI_MOODS.length)];
       setSettings((prev) => ({ ...prev, teaCurrentMood: randomMood }));
@@ -378,6 +381,7 @@ export default function App() {
         id: 'reply-' + Date.now(),
         sender: 'tea',
         text: reply,
+        reasoning,
         timestamp: Date.now(),
         status: 'sent',
       };
