@@ -22,7 +22,7 @@ import { uploadChatImage } from '../services/chatApi';
 interface ChatViewProps {
   messages: Message[];
   isLoading: boolean;
-  onSendMessage: (text: string, imageUrl?: string) => Promise<void>;
+  onSendMessage: (text: string, imageUrl?: string, imagePath?: string) => Promise<void>;
   onRetryMessage: (messageId: string) => Promise<void>;
   onClearMessages: () => void;
   settings: AppSettings;
@@ -126,14 +126,14 @@ export function ChatView({
     if (settings.soundEnabled) soundManager.playPop();
 
     try {
-      let imageUrl: string | undefined;
+      let uploadedImage: { imageUrl: string; imagePath: string } | undefined;
       if (pendingImage) {
         setIsUploadingImage(true);
-        imageUrl = await uploadChatImage(pendingImage, settings.sessionId);
+        uploadedImage = await uploadChatImage(pendingImage, settings.sessionId);
         setIsUploadingImage(false);
         handleRemovePendingImage();
       }
-      await onSendMessage(text, imageUrl);
+      await onSendMessage(text, uploadedImage?.imageUrl, uploadedImage?.imagePath);
     } catch (error) {
       setIsUploadingImage(false);
       if (text) setInputText(text);
