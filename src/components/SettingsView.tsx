@@ -22,7 +22,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { AppSettings, Message, ThemePresetKey } from '../types';
-import { ChatSession } from '../services/chatApi';
+import { ChatPersonaUpdate, ChatSession } from '../services/chatApi';
 import { soundManager } from '../utils/audio';
 import { THEME_COLOR_PRESETS } from '../constants/assets';
 
@@ -34,6 +34,7 @@ interface SettingsViewProps {
   onNewSession: () => void;
   sessions: ChatSession[];
   onSelectSession: (sessionId: number) => void;
+  onSavePersona: (updates: ChatPersonaUpdate) => Promise<void>;
   isLoading: boolean;
   onEditAvatar: (target: 'tea' | 'user') => void;
   onEditPhoto: (index: 0 | 1) => void;
@@ -49,6 +50,7 @@ export function SettingsView({
   onNewSession,
   sessions,
   onSelectSession,
+  onSavePersona,
   isLoading,
   onEditAvatar,
   onEditPhoto,
@@ -58,6 +60,12 @@ export function SettingsView({
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [copiedSession, setCopiedSession] = useState(false);
   const [exportNotice, setExportNotice] = useState(false);
+  const [editingPersona, setEditingPersona] = useState(false);
+  const [personaName, setPersonaName] = useState('新角色');
+  const [personaPersonality, setPersonaPersonality] = useState('');
+  const [personaRelationship, setPersonaRelationship] = useState('');
+  const [savingPersona, setSavingPersona] = useState(false);
+  const [personaError, setPersonaError] = useState('');
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
   const chatWallpaperInputRef = useRef<HTMLInputElement>(null);
 
@@ -177,6 +185,38 @@ export function SettingsView({
 
     setExportNotice(true);
     setTimeout(() => setExportNotice(false), 2000);
+  };
+
+  const currentSession = sessions.find((session) => session.id === settings.sessionId);
+
+  const handleStartPersonaEdit = () => {
+    setPersonaName(currentSession?.persona_name || currentSession?.name || '新角色');
+    setPersonaPersonality(currentSession?.persona_personality || '');
+    setPersonaRelationship(currentSession?.persona_relationship || '');
+    setPersonaError('');
+    setEditingPersona(true);
+  };
+
+  const handleSavePersona = async () => {
+    if (!personaName.trim()) {
+      setPersonaError('先给这个角色起个名字吧。');
+      return;
+    }
+    setSavingPersona(true);
+    setPersonaError('');
+    try {
+      await onSavePersona({
+        name: personaName.trim(),
+        persona_name: personaName.trim(),
+        persona_personality: personaPersonality.trim(),
+        persona_relationship: personaRelationship.trim(),
+      });
+      setEditingPersona(false);
+    } catch (error) {
+      setPersonaError(error instanceof Error ? error.message : '保存失败，请稍后再试。');
+    } finally {
+      setSavingPersona(false);
+    }
   };
 
   const currentTheme = settings.theme || {
@@ -576,6 +616,78 @@ export function SettingsView({
               </button>
             </div>
           </div>
+
+          {settings.sessionId === 1 ? (
+            <p className="text-[11px] leading-5 text-slate-400 bg-slate-50 rounded-xl px-3 py-2">
+              张舟的原始人设与关系设定已保留在这个窗口中，不会被新角色的设定覆盖。
+            </p>
+          ) : (
+            <div className="border-t border-emerald-100/70 pt-3 space-y-2.5">
+              {!editingPersona ? (
+                <button
+                  type="button"
+                  onClick={handleStartPersonaEdit}
+                  className="w-full py-2.5 px-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold transition-colors"
+                >
+                  编辑当前窗口的角色设定
+                </button>
+              ) : (
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">角色名称</label>
+                    <input
+                      value={personaName}
+                      onChange={(event) => setPersonaName(event.target.value)}
+                      maxLength={60}
+                      placeholder="给角色起个名字"
+                      className="w-full rounded-xl border border-emerald-100 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-emerald-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">性格与说话方式</label>
+                    <textarea
+                      value={personaPersonality}
+                      onChange={(event) => setPersonaPersonality(event.target.value)}
+                      maxLength={4000}
+                      rows={4}
+                      placeholder="例如：慢热、嘴硬心软、说话简洁，喜欢……"
+                      className="w-full resize-y rounded-xl border border-emerald-100 bg-white px-3 py-2 text-xs leading-5 text-slate-700 outline-none focus:border-emerald-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">与你的关系与互动设定</label>
+                    <textarea
+                      value={personaRelationship}
+                      onChange={(event) => setPersonaRelationship(event.target.value)}
+                      maxLength={1000}
+                      rows={3}
+                      placeholder="例如：青梅竹马、朋友、搭档；你们如何相处……"
+                      className="w-full resize-y rounded-xl border border-emerald-100 bg-white px-3 py-2 text-xs leading-5 text-slate-700 outline-none focus:border-emerald-400"
+                    />
+                  </div>
+                  {personaError && <p className="text-[11px] text-rose-500">{personaError}</p>}
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingPersona(false)}
+                      disabled={savingPersona}
+                      className="flex-1 py-2 rounded-xl bg-slate-100 text-slate-600 text-xs font-medium disabled:opacity-50"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSavePersona}
+                      disabled={savingPersona}
+                      className="flex-1 py-2 rounded-xl bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
+                    >
+                      {savingPersona ? '保存中…' : '保存角色设定'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* 交互音效体验 */}
