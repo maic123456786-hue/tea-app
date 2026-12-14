@@ -22,7 +22,6 @@ export async function sendChatMessage(
   message: string,
   sessionId: number = 1,
   requestId: string = createChatRequestId(),
-  imageUrl?: string,
   imagePath?: string
 ): Promise<{ reply: string; reasoning: string }> {
   const controller = new AbortController();
