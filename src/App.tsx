@@ -465,6 +465,7 @@ export default function App() {
 
       {/* 活跃主视图区 */}
       <main className="flex-1 min-h-0 relative flex flex-col overflow-hidden">
+        <div key={activeTab} className="screen-transition flex min-h-0 flex-1 flex-col overflow-hidden">
         {activeTab === 'home' && (
           <HomeScreen
             settings={settings}
@@ -514,6 +515,7 @@ export default function App() {
             onLockPhone={() => setIsLocked(true)}
           />
         )}
+        </div>
       </main>
 
       {/* 底部导航栏 */}
