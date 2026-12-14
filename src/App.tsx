@@ -290,13 +290,25 @@ export default function App() {
 
   // Handle saving calendar entry
   const handleSaveCalendarEntry = (entry: CalendarEntry) => {
-    setSettings((prev) => ({
-      ...prev,
-      calendarEntries: {
-        ...(prev.calendarEntries || {}),
+    setSettings((prev) => {
+      const sessionKey = String(prev.sessionId);
+      const sessionEntries = prev.calendarEntriesBySession?.[sessionKey] || (
+        prev.sessionId === 1 ? (prev.calendarEntries || {}) : {}
+      );
+      const updatedEntries = {
+        ...sessionEntries,
         [entry.date]: entry,
-      },
-    }));
+      };
+      return {
+        ...prev,
+        // Keep the legacy field synchronized for the original Zhang Zhou session.
+        ...(prev.sessionId === 1 ? { calendarEntries: updatedEntries } : {}),
+        calendarEntriesBySession: {
+          ...(prev.calendarEntriesBySession || {}),
+          [sessionKey]: updatedEntries,
+        },
+      };
+    });
   };
 
   // Handle triggering separate calendar popup alert
@@ -705,7 +717,12 @@ export default function App() {
           setCalendarModalOpen(false);
           setCalendarSelectedDate(undefined);
         }}
-        settings={settings}
+        settings={{
+          ...settings,
+          calendarEntries:
+            settings.calendarEntriesBySession?.[String(settings.sessionId)] ||
+            (settings.sessionId === 1 ? settings.calendarEntries : {}),
+        }}
         onSaveCalendarEntry={handleSaveCalendarEntry}
         onTriggerCalendarPopup={handleTriggerCalendarPopup}
         initialSelectedDate={calendarSelectedDate}
