@@ -37,7 +37,7 @@ import {
   AnniversaryData,
   AI_MOODS,
 } from './constants/assets';
-import { createChatRequestId, sendChatMessage, fetchChatSessions, createChatSession, fetchChatHistory, ChatSession } from './services/chatApi';
+import { createChatRequestId, sendChatMessage, fetchChatSessions, createChatSession, fetchChatHistory, updateChatSessionPersona, ChatPersonaUpdate, ChatSession } from './services/chatApi';
 import { soundManager } from './utils/audio';
 
 const STORAGE_KEY_MESSAGES = 'tea_app_messages_v5';
@@ -493,6 +493,11 @@ export default function App() {
     }
   };
 
+  const handleSavePersona = async (updates: ChatPersonaUpdate) => {
+    const saved = await updateChatSessionPersona(settings.sessionId, updates);
+    setSessions((prev) => prev.map((item) => item.id === saved.id ? saved : item));
+  };
+
   const handleSelectSession = async (sessionId: number) => {
     if (sessionId === settings.sessionId || chatSendLockRef.current) return;
     const switchToken = ++sessionSwitchTokenRef.current;
@@ -616,6 +621,7 @@ export default function App() {
             onNewSession={handleNewSession}
             sessions={sessions}
             onSelectSession={handleSelectSession}
+            onSavePersona={handleSavePersona}
             isLoading={isLoading}
             onEditAvatar={handleOpenAvatarPicker}
             onEditPhoto={handleOpenPhotoPicker}
