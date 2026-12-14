@@ -17,11 +17,12 @@ import {
 } from 'lucide-react';
 import { Message, AppSettings } from '../types';
 import { soundManager } from '../utils/audio';
+import { uploadChatImage } from '../services/chatApi';
 
 interface ChatViewProps {
   messages: Message[];
   isLoading: boolean;
-  onSendMessage: (text: string) => Promise<void>;
+  onSendMessage: (text: string, imageUrl?: string) => Promise<void>;
   onRetryMessage: (messageId: string) => Promise<void>;
   onClearMessages: () => void;
   settings: AppSettings;
@@ -49,6 +50,10 @@ export function ChatView({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showEmojiBar, setShowEmojiBar] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [pendingImage, setPendingImage] = useState<File | null>(null);
+  const [pendingImagePreview, setPendingImagePreview] = useState<string | null>(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [imageError, setImageError] = useState('');
 
   // 搜索相关状态
   const [isSearching, setIsSearching] = useState(false);
@@ -58,6 +63,8 @@ export function ChatView({
   const inputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const chatWallpaperInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const scrollToBottom = (smooth = true) => {
     if (isSearching) return;
@@ -83,22 +90,56 @@ export function ChatView({
     }
   }, [isSearching]);
 
+  const handleChooseImage = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setImageError('请选择图片文件。');
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      setImageError('原图不能超过 20MB，请先压缩后再发送。');
+      return;
+    }
+    if (pendingImagePreview) URL.revokeObjectURL(pendingImagePreview);
+    setPendingImage(file);
+    setPendingImagePreview(URL.createObjectURL(file));
+    setImageError('');
+  };
+
+  const handleRemovePendingImage = () => {
+    if (pendingImagePreview) URL.revokeObjectURL(pendingImagePreview);
+    setPendingImage(null);
+    setPendingImagePreview(null);
+    setImageError('');
+  };
+
   const handleSend = async (textToSend?: string) => {
     const text = (textToSend || inputText).trim();
-    if (!text || isLoading) return;
+    if ((!text && !pendingImage) || isLoading || isUploadingImage) return;
 
     setInputText('');
     setShowEmojiBar(false);
+    setImageError('');
 
-    if (settings.soundEnabled) {
-      soundManager.playPop();
+    if (settings.soundEnabled) soundManager.playPop();
+
+    try {
+      let imageUrl: string | undefined;
+      if (pendingImage) {
+        setIsUploadingImage(true);
+        imageUrl = await uploadChatImage(pendingImage, settings.sessionId);
+        setIsUploadingImage(false);
+        handleRemovePendingImage();
+      }
+      await onSendMessage(text, imageUrl);
+    } catch (error) {
+      setIsUploadingImage(false);
+      setImageError(error instanceof Error ? error.message : '图片发送失败，请重试。');
     }
 
-    await onSendMessage(text);
-
-    setTimeout(() => {
-      inputRef.current?.focus();
-    }, 50);
+    setTimeout(() => inputRef.current?.focus(), 50);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -481,10 +522,23 @@ export function ChatView({
                     </details>
                   )}
 
+                  {msg.imageUrl && (
+                    <a href={msg.imageUrl} target="_blank" rel="noreferrer" className="block mb-2 max-w-full">
+                      <img
+                        src={msg.imageUrl}
+                        alt="聊天图片"
+                        loading="lazy"
+                        className="max-h-64 max-w-full rounded-2xl object-contain shadow-sm"
+                      />
+                    </a>
+                  )}
+
                   {/* 高亮渲染消息正文 */}
-                  <p className="whitespace-pre-wrap">
-                    {renderHighlightedText(msg.text, searchQuery)}
-                  </p>
+                  {msg.text && (
+                    <p className="whitespace-pre-wrap">
+                      {renderHighlightedText(msg.text, searchQuery)}
+                    </p>
+                  )}
 
                   {/* 错误状态与重试 */}
                   {msg.status === 'error' && (
@@ -610,7 +664,43 @@ export function ChatView({
 
       {/* 底部输入框和发送按钮 */}
       <footer className="shrink-0 p-3 bg-white/70 backdrop-blur-xl border-t border-white/60 z-10">
-        <div className="flex items-center gap-2 bg-white/80 backdrop-blur-md rounded-full p-1.5 pl-3.5 border border-emerald-200/60 focus-within:border-emerald-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-emerald-200/50 transition-all shadow-xs">
+        <input ref={galleryInputRef} type="file" accept="image/*" className="hidden" onChange={handleChooseImage} />
+        <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleChooseImage} />
+
+        {pendingImagePreview && (
+          <div className="mb-2 flex items-center gap-2 rounded-2xl border border-emerald-100 bg-white/85 p-2">
+            <img src={pendingImagePreview} alt="待发送图片预览" className="h-14 w-14 rounded-xl object-cover" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-slate-700">图片已准备好</p>
+              <p className="text-[10px] text-slate-400">发送时会自动压缩并上传</p>
+            </div>
+            <button type="button" onClick={handleRemovePendingImage} className="rounded-full p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-500" aria-label="移除图片">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+        {imageError && <p className="mb-2 px-2 text-[11px] text-rose-500">{imageError}</p>}
+        <div className="flex items-center gap-2 bg-white/80 backdrop-blur-md rounded-full p-1.5 pl-2.5 border border-emerald-200/60 focus-within:border-emerald-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-emerald-200/50 transition-all shadow-xs">
+          <button
+            type="button"
+            onClick={() => galleryInputRef.current?.click()}
+            disabled={isLoading || isUploadingImage}
+            className="text-emerald-600/80 hover:text-emerald-700 p-1 rounded-full transition-colors cursor-pointer disabled:opacity-40"
+            title="从相册选择图片"
+            aria-label="从相册选择图片"
+          >
+            <ImageIcon className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => cameraInputRef.current?.click()}
+            disabled={isLoading || isUploadingImage}
+            className="text-emerald-600/80 hover:text-emerald-700 p-1 rounded-full transition-colors cursor-pointer disabled:opacity-40"
+            title="拍照"
+            aria-label="拍照"
+          >
+            <Camera className="w-5 h-5" />
+          </button>
           <button
             type="button"
             onClick={() => setShowEmojiBar((prev) => !prev)}
@@ -627,15 +717,15 @@ export function ChatView({
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={handleKeyDown}
-            disabled={isLoading}
-            placeholder={isLoading ? `${settings.teaRemarkName} 正在回复中...` : `对 ${settings.teaRemarkName} 说点什么吧...`}
+            disabled={isLoading || isUploadingImage}
+            placeholder={isUploadingImage ? '正在准备图片...' : isLoading ? `${settings.teaRemarkName} 正在回复中...` : `对 ${settings.teaRemarkName} 说点什么吧...`}
             className="flex-1 bg-transparent text-slate-800 placeholder-emerald-800/40 text-sm outline-none px-1 py-1"
           />
 
           <button
             type="button"
             onClick={() => handleSend()}
-            disabled={!inputText.trim() || isLoading}
+            disabled={(!inputText.trim() && !pendingImage) || isLoading || isUploadingImage}
             className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer shadow-sm ${
               inputText.trim() && !isLoading
                 ? 'text-white hover:opacity-95 active:scale-92'
@@ -648,7 +738,7 @@ export function ChatView({
             }
             aria-label="发送消息"
           >
-            <Send className="w-4 h-4 ml-0.5" />
+            {isUploadingImage ? <span className="text-[10px]">…</span> : <Send className="w-4 h-4 ml-0.5" />}
           </button>
         </div>
       </footer>
