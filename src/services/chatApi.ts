@@ -200,19 +200,33 @@ const CHAT_IMAGE_API_ENDPOINT = 'https://tea-backend-one.vercel.app/chat-image';
 export async function uploadChatImage(file: File, sessionId: number): Promise<string> {
   if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
   const bitmap = await createImageBitmap(file);
-  const maxSide = 1600;
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const context = canvas.getContext('2d');
-  if (!context) {
-    bitmap.close();
-    throw new Error('无法处理这张图片');
+  let maxSide = 1280;
+  let quality = 0.78;
+  let canvas = document.createElement('canvas');
+  let imageData = '';
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) {
+      bitmap.close();
+      throw new Error('无法处理这张图片');
+    }
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    imageData = canvas.toDataURL('image/webp', quality);
+    if (imageData.length <= 3_500_000) break;
+    maxSide = Math.round(maxSide * 0.8);
+    quality = Math.max(0.58, quality - 0.08);
   }
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  const imageData = canvas.toDataURL('image/webp', 0.82);
+
+  if (!imageData || imageData.length > 3_500_000) {
+    throw new Error('这张图片太大了，请换一张图片再试。');
+  }
+
   const response = await fetch(CHAT_IMAGE_API_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
