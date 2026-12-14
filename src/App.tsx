@@ -520,7 +520,7 @@ export default function App() {
         if (switchToken !== sessionSwitchTokenRef.current) return;
         const restored: Message[] = history.map((item, index) => {
           const imageMatch = item.role === 'user'
-            ? item.content.match(/^\\[\\[TEA_IMAGE:(https:\\/\\/[^\\]]+)\\]\\]\\n?([\\s\\S]*)$/)
+            ? item.content.match(/^\[\[TEA_IMAGE:(https:\/\/[^\]]+)\]\]\n?([\s\S]*)$/)
             : null;
           return {
             id: item.request_id || `history-${sessionId}-${index}-${item.created_at}`,
