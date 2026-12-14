@@ -129,6 +129,16 @@ export interface ChatSession {
   name: string;
   created_at: string;
   updated_at: string;
+  persona_name?: string | null;
+  persona_personality?: string | null;
+  persona_relationship?: string | null;
+}
+
+export interface ChatPersonaUpdate {
+  name: string;
+  persona_name: string;
+  persona_personality: string;
+  persona_relationship: string;
 }
 
 const SESSIONS_API_ENDPOINT = 'https://tea-backend-one.vercel.app/sessions';
@@ -139,6 +149,17 @@ export async function fetchChatSessions(): Promise<ChatSession[]> {
   if (!response.ok) throw new Error('获取会话列表失败');
   const data: { sessions?: ChatSession[] } = await response.json();
   return data.sessions || [];
+}
+
+export async function updateChatSessionPersona(sessionId: number, updates: ChatPersonaUpdate): Promise<ChatSession> {
+  const response = await fetch(`${SESSIONS_API_ENDPOINT}/${encodeURIComponent(String(sessionId))}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates),
+  });
+  const data: { session?: ChatSession; error?: string } = await response.json();
+  if (!response.ok || !data.session) throw new Error(data.error || '保存角色设定失败');
+  return data.session;
 }
 
 export async function createChatSession(name: string): Promise<ChatSession> {
