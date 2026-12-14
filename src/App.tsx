@@ -37,10 +37,11 @@ import {
   AnniversaryData,
   AI_MOODS,
 } from './constants/assets';
-import { createChatRequestId, sendChatMessage } from './services/chatApi';
+import { createChatRequestId, sendChatMessage, fetchChatSessions, createChatSession, fetchChatHistory, ChatSession } from './services/chatApi';
 import { soundManager } from './utils/audio';
 
 const STORAGE_KEY_MESSAGES = 'tea_app_messages_v5';
+const STORAGE_KEY_MESSAGES_BY_SESSION = 'tea_app_messages_by_session_v1';
 const STORAGE_KEY_SETTINGS = 'tea_app_settings_v5';
 
 const AI_THOUGHT_LIST = [
@@ -144,19 +145,28 @@ export default function App() {
     return DEFAULT_SETTINGS;
   });
 
-  // Load saved messages
+  // Load messages from the active session's own local cache. The old single-session
+  // cache is migrated in place so existing Zhang Zhou history is preserved.
   const [messages, setMessages] = useState<Message[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_MESSAGES);
-      if (saved) {
-        const parsed = JSON.parse(saved);
+      const cached = localStorage.getItem(STORAGE_KEY_MESSAGES_BY_SESSION);
+      if (cached) {
+        const bySession = JSON.parse(cached) as Record<string, Message[]>;
+        const active = bySession[String(settings.sessionId)];
+        if (Array.isArray(active) && active.length > 0) return active;
+      }
+      const legacy = localStorage.getItem(STORAGE_KEY_MESSAGES);
+      if (legacy) {
+        const parsed = JSON.parse(legacy);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
     } catch {
-      // Fallback
+      // Fall back to the welcome message.
     }
     return [INITIAL_WELCOME_MESSAGE];
   });
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const sessionSwitchTokenRef = useRef(0);
 
   // Save settings on change
   useEffect(() => {
@@ -167,14 +177,52 @@ export default function App() {
     }
   }, [settings]);
 
-  // Save messages on change
+  // Save each conversation under its own session ID.
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_MESSAGES, JSON.stringify(messages));
+      const raw = localStorage.getItem(STORAGE_KEY_MESSAGES_BY_SESSION);
+      const bySession = raw ? JSON.parse(raw) as Record<string, Message[]> : {};
+      bySession[String(settings.sessionId)] = messages;
+      localStorage.setItem(STORAGE_KEY_MESSAGES_BY_SESSION, JSON.stringify(bySession));
+      // Keep the legacy key in sync with the original Zhang Zhou session for rollback compatibility.
+      if (settings.sessionId === 1) {
+        localStorage.setItem(STORAGE_KEY_MESSAGES, JSON.stringify(messages));
+      }
     } catch {
-      // Ignore
+      // Ignore storage quota or parse errors without interrupting chat.
     }
-  }, [messages]);
+  }, [messages, settings.sessionId]);
+
+  // Load the real session list from the backend.
+  useEffect(() => {
+    let cancelled = false;
+    fetchChatSessions()
+      .then((items) => {
+        if (cancelled) return;
+        const currentId = settings.sessionId;
+        if (!items.some((item) => item.id === currentId)) {
+          items.unshift({
+            id: currentId,
+            name: currentId === 1 ? '张舟' : `会话 ${currentId}`,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          });
+        }
+        setSessions(items);
+      })
+      .catch((error) => {
+        console.warn('读取会话列表失败:', error);
+        if (!cancelled) {
+          setSessions([{
+            id: settings.sessionId,
+            name: settings.sessionId === 1 ? '张舟' : `会话 ${settings.sessionId}`,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }]);
+        }
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   // Handle avatar replacement
   const handleOpenAvatarPicker = (target: 'tea' | 'user') => {
@@ -424,18 +472,75 @@ export default function App() {
     setMessages([freshMessage]);
   };
 
-  // New session ID
-  const handleNewSession = () => {
-    const nextSessionId = Math.floor(Math.random() * 900) + 2;
-    setSettings((prev) => ({ ...prev, sessionId: nextSessionId }));
-    const sessionWelcome: Message = {
-      id: 'session-' + Date.now(),
-      sender: 'tea',
-      text: `已为你开启新会话 #${nextSessionId} 🌿✨ 上一段故事保存在回忆里，现在是崭新的一页啦！想聊点什么呢？`,
-      timestamp: Date.now(),
-      status: 'sent',
-    };
-    setMessages([sessionWelcome]);
+  // Create a persistent conversation instead of inventing a random session ID.
+  const handleNewSession = async () => {
+    if (chatSendLockRef.current) return;
+    try {
+      const next = await createChatSession(`新窗口 ${sessions.length + 1}`);
+      setSessions((prev) => [next, ...prev]);
+      setSettings((prev) => ({ ...prev, sessionId: next.id }));
+      setMessages([{
+        id: 'session-' + next.id,
+        sender: 'tea',
+        text: '新的聊天窗口已经准备好啦。这里会单独保存这段对话，不会和张舟原来的聊天记录混在一起。🌿',
+        timestamp: Date.now(),
+        status: 'sent',
+      }]);
+      setActiveTab('chat');
+    } catch (error) {
+      console.error('创建会话失败:', error);
+      window.alert(error instanceof Error ? error.message : '创建新会话失败，请稍后再试。');
+    }
+  };
+
+  const handleSelectSession = async (sessionId: number) => {
+    if (sessionId === settings.sessionId || chatSendLockRef.current) return;
+    const switchToken = ++sessionSwitchTokenRef.current;
+    const cachedRaw = localStorage.getItem(STORAGE_KEY_MESSAGES_BY_SESSION);
+    let cachedMessages: Message[] | undefined;
+    try {
+      const cache = cachedRaw ? JSON.parse(cachedRaw) as Record<string, Message[]> : {};
+      cachedMessages = cache[String(sessionId)];
+    } catch {
+      cachedMessages = undefined;
+    }
+    setSettings((prev) => ({ ...prev, sessionId }));
+    if (Array.isArray(cachedMessages) && cachedMessages.length > 0) {
+      setMessages(cachedMessages);
+    } else {
+      setMessages([]);
+      try {
+        const history = await fetchChatHistory(sessionId);
+        if (switchToken !== sessionSwitchTokenRef.current) return;
+        const restored: Message[] = history.map((item, index) => ({
+          id: item.request_id || `history-${sessionId}-${index}-${item.created_at}`,
+          requestId: item.request_id || undefined,
+          sender: item.role === 'user' ? 'user' : 'tea',
+          text: item.content,
+          reasoning: item.reasoning_content || undefined,
+          timestamp: new Date(item.created_at).getTime(),
+          status: 'sent',
+        }));
+        setMessages(restored.length ? restored : [{
+          id: `welcome-${sessionId}`,
+          sender: 'tea',
+          text: '这个窗口还没有聊天记录，想从什么话题开始呢？',
+          timestamp: Date.now(),
+          status: 'sent',
+        }]);
+      } catch (error) {
+        console.error('读取会话历史失败:', error);
+        if (switchToken === sessionSwitchTokenRef.current) {
+          setMessages([{
+            id: `welcome-${sessionId}`,
+            sender: 'tea',
+            text: '暂时没能读取这个窗口的历史记录，请检查网络后再试。',
+            timestamp: Date.now(),
+            status: 'sent',
+          }]);
+        }
+      }
+    }
     setActiveTab('chat');
   };
 
@@ -509,6 +614,9 @@ export default function App() {
             messages={messages}
             onClearMessages={handleClearMessages}
             onNewSession={handleNewSession}
+            sessions={sessions}
+            onSelectSession={handleSelectSession}
+            isLoading={isLoading}
             onEditAvatar={handleOpenAvatarPicker}
             onEditPhoto={handleOpenPhotoPicker}
             onEditAnniversary={() => setAnniversaryModalOpen(true)}
