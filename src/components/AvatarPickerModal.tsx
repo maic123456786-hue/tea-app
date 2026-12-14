@@ -19,6 +19,8 @@ export function AvatarPickerModal({
 }: AvatarPickerModalProps) {
   const [selectedUrl, setSelectedUrl] = useState(currentAvatarUrl);
   const [customUrlInput, setCustomUrlInput] = useState('');
+  const [uploadError, setUploadError] = useState('');
+  const [isProcessingImage, setIsProcessingImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
@@ -29,17 +31,86 @@ export function AvatarPickerModal({
       ? '为你的 AI 茶伴挑选一张心仪的萌萌新照片'
       : '设置你在 tea 的家里的专属形象';
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      if (typeof event.target?.result === 'string') {
-        setSelectedUrl(event.target.result);
+    setUploadError('');
+    if (file.type && !file.type.startsWith('image/')) {
+      setUploadError('请选择图片文件。');
+      return;
+    }
+    if (file.size > 30 * 1024 * 1024) {
+      setUploadError('原图超过 30MB，手机可能无法处理，请先压缩后再试。');
+      return;
+    }
+
+    setIsProcessingImage(true);
+    let bitmap: ImageBitmap | null = null;
+    let objectUrl: string | null = null;
+    try {
+      let source: CanvasImageSource;
+      let width = 0;
+      let height = 0;
+
+      if (typeof createImageBitmap === 'function') {
+        try {
+          bitmap = await createImageBitmap(file);
+          source = bitmap;
+          width = bitmap.width;
+          height = bitmap.height;
+        } catch {
+          // Some gallery images need the HTML image decoder fallback.
+          bitmap = null;
+        }
       }
-    };
-    reader.readAsDataURL(file);
+
+      if (!width || !height) {
+        objectUrl = URL.createObjectURL(file);
+        const image = new Image();
+        image.src = objectUrl;
+        if (typeof image.decode === 'function') {
+          await image.decode();
+        } else {
+          await new Promise<void>((resolve, reject) => {
+            image.onload = () => resolve();
+            image.onerror = () => reject(new Error('图片解码失败'));
+          });
+        }
+        source = image;
+        width = image.naturalWidth;
+        height = image.naturalHeight;
+      }
+
+      if (!width || !height) throw new Error('图片尺寸无效');
+      const maxSide = 512;
+      const scale = Math.min(1, maxSide / Math.max(width, height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('无法处理图片');
+      context.drawImage(source!, 0, 0, canvas.width, canvas.height);
+
+      let compressed = canvas.toDataURL('image/webp', 0.82);
+      if (!compressed.startsWith('data:image/webp')) {
+        compressed = canvas.toDataURL('image/jpeg', 0.82);
+      }
+      if (compressed.length > 1_500_000) {
+        compressed = canvas.toDataURL('image/jpeg', 0.68);
+      }
+      if (compressed.length > 1_500_000) {
+        throw new Error('压缩后的图片仍然过大，请换一张图片试试。');
+      }
+      setSelectedUrl(compressed);
+    } catch {
+      setUploadError('这张图片暂时无法读取或处理。可以试试在相册中重新导出为 JPG/PNG，或换一张图片。');
+    } finally {
+      bitmap?.close();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      setIsProcessingImage(false);
+    }
   };
 
   const handleApplyCustomUrl = () => {
@@ -111,8 +182,10 @@ export function AvatarPickerModal({
               className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white text-xs font-semibold rounded-2xl shadow-sm shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               <Upload className="w-4 h-4" />
-              从手机相册上传新照片
+              {isProcessingImage ? '正在压缩图片…' : '从手机相册上传新照片'}
             </button>
+            {uploadError && <p className="mt-2 text-[11px] leading-relaxed text-rose-500">{uploadError}</p>}
+            <p className="mt-1.5 text-[10px] text-slate-400">会自动缩放到最长边 512px 并压缩，无需手动裁剪或调整尺寸。</p>
           </div>
 
           {/* 预设精选头像相册 */}
