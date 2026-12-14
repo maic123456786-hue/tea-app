@@ -7,6 +7,7 @@ export interface Message {
   requestId?: string;
   sender: 'user' | 'tea';
   text: string;
+  imageUrl?: string;
   reasoning?: string;
   timestamp: number;
   status?: 'sending' | 'sent' | 'error';
