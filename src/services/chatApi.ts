@@ -21,7 +21,8 @@ const API_ENDPOINT = 'https://tea-backend-one.vercel.app/chat';
 export async function sendChatMessage(
   message: string,
   sessionId: number = 1,
-  requestId: string = createChatRequestId()
+  requestId: string = createChatRequestId(),
+  imageUrl?: string
 ): Promise<{ reply: string; reasoning: string }> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 120000); // 120s timeout
@@ -36,6 +37,7 @@ export async function sendChatMessage(
         message: message.trim(),
         sessionId: Number(sessionId) || 1,
         requestId,
+        ...(imageUrl ? { imageUrl } : {}),
       }),
       signal: controller.signal,
     });
@@ -190,4 +192,33 @@ export async function fetchChatHistory(sessionId: number): Promise<Array<{
     reasoning_content?: string | null;
   }> } = await response.json();
   return data.history || [];
+}
+
+
+const CHAT_IMAGE_API_ENDPOINT = 'https://tea-backend-one.vercel.app/chat-image';
+
+export async function uploadChatImage(file: File, sessionId: number): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
+  const bitmap = await createImageBitmap(file);
+  const maxSide = 1600;
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) {
+    bitmap.close();
+    throw new Error('无法处理这张图片');
+  }
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const imageData = canvas.toDataURL('image/webp', 0.82);
+  const response = await fetch(CHAT_IMAGE_API_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId, mimeType: 'image/webp', imageData }),
+  });
+  const data: { imageUrl?: string; error?: string } = await response.json();
+  if (!response.ok || !data.imageUrl) throw new Error(data.error || '图片上传失败');
+  return data.imageUrl;
 }
