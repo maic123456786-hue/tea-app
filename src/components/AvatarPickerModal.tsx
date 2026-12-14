@@ -2,6 +2,22 @@ import { useState, useRef } from 'react';
 import { Camera, Upload, X, Check, Sparkles } from 'lucide-react';
 import { PRESET_AVATARS } from '../constants/assets';
 
+async function normalizeImageBlob(file: File): Promise<Blob> {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let detectedType = '';
+  if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) detectedType = 'image/webp';
+  else if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) detectedType = 'image/jpeg';
+  else if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) detectedType = 'image/png';
+  else if (bytes.length >= 6 && String.fromCharCode(...bytes.slice(0, 3)) === 'GIF') detectedType = 'image/gif';
+  else if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(4, 8)) === 'ftyp' &&
+      ['avif', 'avis'].includes(String.fromCharCode(...bytes.slice(8, 12)))) detectedType = 'image/avif';
+  return detectedType && detectedType !== file.type
+    ? new Blob([buffer], { type: detectedType })
+    : file;
+}
+
 interface AvatarPickerModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -50,13 +66,14 @@ export function AvatarPickerModal({
     let bitmap: ImageBitmap | null = null;
     let objectUrl: string | null = null;
     try {
+      const normalizedFile = await normalizeImageBlob(file);
       let source: CanvasImageSource;
       let width = 0;
       let height = 0;
 
       if (typeof createImageBitmap === 'function') {
         try {
-          bitmap = await createImageBitmap(file);
+          bitmap = await createImageBitmap(normalizedFile);
           source = bitmap;
           width = bitmap.width;
           height = bitmap.height;
@@ -67,7 +84,7 @@ export function AvatarPickerModal({
       }
 
       if (!width || !height) {
-        objectUrl = URL.createObjectURL(file);
+        objectUrl = URL.createObjectURL(normalizedFile);
         const image = new Image();
         image.src = objectUrl;
         if (typeof image.decode === 'function') {
