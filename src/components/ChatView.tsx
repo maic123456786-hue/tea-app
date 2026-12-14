@@ -136,6 +136,7 @@ export function ChatView({
       await onSendMessage(text, imageUrl);
     } catch (error) {
       setIsUploadingImage(false);
+      if (text) setInputText(text);
       setImageError(error instanceof Error ? error.message : '图片发送失败，请重试。');
     }
 
