@@ -122,3 +122,51 @@ export async function sendCalendarReply(
     clearTimeout(timeoutId);
   }
 }
+
+
+export interface ChatSession {
+  id: number;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+const SESSIONS_API_ENDPOINT = 'https://tea-backend-one.vercel.app/sessions';
+const HISTORY_API_ENDPOINT = 'https://tea-backend-one.vercel.app/history';
+
+export async function fetchChatSessions(): Promise<ChatSession[]> {
+  const response = await fetch(SESSIONS_API_ENDPOINT);
+  if (!response.ok) throw new Error('获取会话列表失败');
+  const data: { sessions?: ChatSession[] } = await response.json();
+  return data.sessions || [];
+}
+
+export async function createChatSession(name: string): Promise<ChatSession> {
+  const response = await fetch(SESSIONS_API_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  const data: { session?: ChatSession; error?: string } = await response.json();
+  if (!response.ok || !data.session) throw new Error(data.error || '创建会话失败');
+  return data.session;
+}
+
+export async function fetchChatHistory(sessionId: number): Promise<Array<{
+  role: 'user' | 'assistant';
+  content: string;
+  created_at: string;
+  request_id?: string | null;
+  reasoning_content?: string | null;
+}>> {
+  const response = await fetch(`${HISTORY_API_ENDPOINT}?sessionId=${encodeURIComponent(String(sessionId))}`);
+  if (!response.ok) throw new Error('读取聊天记录失败');
+  const data: { history?: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+    created_at: string;
+    request_id?: string | null;
+    reasoning_content?: string | null;
+  }> } = await response.json();
+  return data.history || [];
+}
