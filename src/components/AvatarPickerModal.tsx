@@ -63,69 +63,30 @@ export function AvatarPickerModal({
     }
 
     setIsProcessingImage(true);
-    let bitmap: ImageBitmap | null = null;
-    let objectUrl: string | null = null;
     try {
+      // Do not decode or draw the original on the phone. Send the original bytes
+      // to the backend, where Sharp safely normalizes WebP/JPEG/PNG/AVIF.
       const normalizedFile = await normalizeImageBlob(file);
-      let source: CanvasImageSource;
-      let width = 0;
-      let height = 0;
-
-      if (typeof createImageBitmap === 'function') {
-        try {
-          bitmap = await createImageBitmap(normalizedFile);
-          source = bitmap;
-          width = bitmap.width;
-          height = bitmap.height;
-        } catch {
-          // Some gallery images need the HTML image decoder fallback.
-          bitmap = null;
-        }
+      const imageData = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('无法读取图片文件'));
+        reader.onerror = () => reject(new Error('无法读取图片文件'));
+        reader.readAsDataURL(normalizedFile);
+      });
+      const response = await fetch('https://tea-backend-one.vercel.app/avatar-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageData }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || '图片处理失败，请稍后重试');
+      if (typeof result.imageUrl !== 'string' || !result.imageUrl.startsWith('data:image/')) {
+        throw new Error('服务器返回的图片格式不正确');
       }
-
-      if (!width || !height) {
-        objectUrl = URL.createObjectURL(normalizedFile);
-        const image = new Image();
-        image.src = objectUrl;
-        if (typeof image.decode === 'function') {
-          await image.decode();
-        } else {
-          await new Promise<void>((resolve, reject) => {
-            image.onload = () => resolve();
-            image.onerror = () => reject(new Error('图片解码失败'));
-          });
-        }
-        source = image;
-        width = image.naturalWidth;
-        height = image.naturalHeight;
-      }
-
-      if (!width || !height) throw new Error('图片尺寸无效');
-      const maxSide = 512;
-      const scale = Math.min(1, maxSide / Math.max(width, height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(width * scale));
-      canvas.height = Math.max(1, Math.round(height * scale));
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('无法处理图片');
-      context.drawImage(source!, 0, 0, canvas.width, canvas.height);
-
-      let compressed = canvas.toDataURL('image/webp', 0.82);
-      if (!compressed.startsWith('data:image/webp')) {
-        compressed = canvas.toDataURL('image/jpeg', 0.82);
-      }
-      if (compressed.length > 1_500_000) {
-        compressed = canvas.toDataURL('image/jpeg', 0.68);
-      }
-      if (compressed.length > 1_500_000) {
-        throw new Error('压缩后的图片仍然过大，请换一张图片试试。');
-      }
-      setSelectedUrl(compressed);
-    } catch {
-      setUploadError('这张图片暂时无法读取或处理。可以试试在相册中重新导出为 JPG/PNG，或换一张图片。');
+      setSelectedUrl(result.imageUrl);
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : '图片处理失败，请换一张图片试试。');
     } finally {
-      bitmap?.close();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
       setIsProcessingImage(false);
     }
   };
@@ -199,10 +160,10 @@ export function AvatarPickerModal({
               className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white text-xs font-semibold rounded-2xl shadow-sm shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               <Upload className="w-4 h-4" />
-              {isProcessingImage ? '正在压缩图片…' : '从手机相册上传新照片'}
+              {isProcessingImage ? '正在处理图片…' : '从手机相册上传新照片'}
             </button>
             {uploadError && <p className="mt-2 text-[11px] leading-relaxed text-rose-500">{uploadError}</p>}
-            <p className="mt-1.5 text-[10px] text-slate-400">会自动缩放到最长边 512px 并压缩，无需手动裁剪或调整尺寸。</p>
+            <p className="mt-1.5 text-[10px] text-slate-400">图片会在服务器端自动校正格式、缩放到 512px 并压缩，无需手动处理。</p>
           </div>
 
           {/* 预设精选头像相册 */}
