@@ -201,13 +201,30 @@ export async function fetchChatHistory(sessionId: number): Promise<Array<{
 
 const CHAT_IMAGE_API_ENDPOINT = 'https://tea-backend-one.vercel.app/chat-image';
 
+async function normalizeImageBlob(file: File): Promise<Blob> {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let detectedType = '';
+  if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) detectedType = 'image/webp';
+  else if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) detectedType = 'image/jpeg';
+  else if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) detectedType = 'image/png';
+  else if (bytes.length >= 6 && String.fromCharCode(...bytes.slice(0, 3)) === 'GIF') detectedType = 'image/gif';
+  else if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(4, 8)) === 'ftyp' &&
+      ['avif', 'avis'].includes(String.fromCharCode(...bytes.slice(8, 12)))) detectedType = 'image/avif';
+  return detectedType && detectedType !== file.type
+    ? new Blob([buffer], { type: detectedType })
+    : file;
+}
+
 async function decodeChatImage(file: File): Promise<{ source: CanvasImageSource; width: number; height: number; cleanup: () => void }> {
+  const normalizedFile = await normalizeImageBlob(file);
   // Prefer ImageBitmap, but fall back to the browser's Image decoder for
   // formats that ImageBitmap cannot handle consistently (including some
   // images saved from social apps).
   if (typeof createImageBitmap === 'function') {
     try {
-      const bitmap = await createImageBitmap(file);
+      const bitmap = await createImageBitmap(normalizedFile);
       return {
         source: bitmap,
         width: bitmap.width,
@@ -219,7 +236,7 @@ async function decodeChatImage(file: File): Promise<{ source: CanvasImageSource;
     }
   }
 
-  const objectUrl = URL.createObjectURL(file);
+  const objectUrl = URL.createObjectURL(normalizedFile);
   try {
     const image = new Image();
     image.decoding = 'async';
