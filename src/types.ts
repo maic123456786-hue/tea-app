@@ -8,6 +8,7 @@ export interface Message {
   sender: 'user' | 'tea';
   text: string;
   imageUrl?: string;
+  imagePath?: string;
   reasoning?: string;
   timestamp: number;
   status?: 'sending' | 'sent' | 'error';
