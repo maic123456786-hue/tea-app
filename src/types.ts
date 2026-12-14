@@ -67,6 +67,8 @@ export interface AppSettings {
   theme: ThemeConfig;
   teaCurrentMood: string;
   calendarEntries: Record<string, CalendarEntry>;
+  // Calendar diary entries are isolated by conversation session.
+  calendarEntriesBySession?: Record<string, Record<string, CalendarEntry>>;
 }
 
 export interface NotificationBanner {
