@@ -22,7 +22,8 @@ export async function sendChatMessage(
   message: string,
   sessionId: number = 1,
   requestId: string = createChatRequestId(),
-  imageUrl?: string
+  imageUrl?: string,
+  imagePath?: string
 ): Promise<{ reply: string; reasoning: string }> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 120000); // 120s timeout
@@ -37,7 +38,7 @@ export async function sendChatMessage(
         message: message.trim(),
         sessionId: Number(sessionId) || 1,
         requestId,
-        ...(imageUrl ? { imageUrl } : {}),
+        ...(imagePath ? { imagePath } : {}),
       }),
       signal: controller.signal,
     });
@@ -181,6 +182,8 @@ export async function fetchChatHistory(sessionId: number): Promise<Array<{
   created_at: string;
   request_id?: string | null;
   reasoning_content?: string | null;
+  image_url?: string;
+  image_path?: string;
 }>> {
   const response = await fetch(`${HISTORY_API_ENDPOINT}?sessionId=${encodeURIComponent(String(sessionId))}`);
   if (!response.ok) throw new Error('读取聊天记录失败');
@@ -190,6 +193,8 @@ export async function fetchChatHistory(sessionId: number): Promise<Array<{
     created_at: string;
     request_id?: string | null;
     reasoning_content?: string | null;
+    image_url?: string;
+    image_path?: string;
   }> } = await response.json();
   return data.history || [];
 }
@@ -197,7 +202,7 @@ export async function fetchChatHistory(sessionId: number): Promise<Array<{
 
 const CHAT_IMAGE_API_ENDPOINT = 'https://tea-backend-one.vercel.app/chat-image';
 
-export async function uploadChatImage(file: File, sessionId: number): Promise<string> {
+export async function uploadChatImage(file: File, sessionId: number): Promise<{ imageUrl: string; imagePath: string }> {
   if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
   const bitmap = await createImageBitmap(file);
   let maxSide = 1280;
@@ -232,7 +237,7 @@ export async function uploadChatImage(file: File, sessionId: number): Promise<st
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sessionId, mimeType: 'image/webp', imageData }),
   });
-  const data: { imageUrl?: string; error?: string } = await response.json();
-  if (!response.ok || !data.imageUrl) throw new Error(data.error || '图片上传失败');
-  return data.imageUrl;
+  const data: { imageUrl?: string; imagePath?: string; error?: string } = await response.json();
+  if (!response.ok || !data.imageUrl || !data.imagePath) throw new Error(data.error || '图片上传失败');
+  return { imageUrl: data.imageUrl, imagePath: data.imagePath };
 }
