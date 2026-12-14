@@ -201,31 +201,75 @@ export async function fetchChatHistory(sessionId: number): Promise<Array<{
 
 const CHAT_IMAGE_API_ENDPOINT = 'https://tea-backend-one.vercel.app/chat-image';
 
+async function decodeChatImage(file: File): Promise<{ source: CanvasImageSource; width: number; height: number; cleanup: () => void }> {
+  // Prefer ImageBitmap, but fall back to the browser's Image decoder for
+  // formats that ImageBitmap cannot handle consistently (including some
+  // images saved from social apps).
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        cleanup: () => bitmap.close(),
+      };
+    } catch {
+      // Continue with the HTMLImageElement fallback below.
+    }
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.decoding = 'async';
+    image.src = objectUrl;
+    if (typeof image.decode === 'function') {
+      await image.decode();
+    } else {
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error('图片解码失败'));
+      });
+    }
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error('图片尺寸无效');
+    return {
+      source: image,
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+      cleanup: () => URL.revokeObjectURL(objectUrl),
+    };
+  } catch {
+    URL.revokeObjectURL(objectUrl);
+    throw new Error('这张图片暂时无法读取。请尝试在微博中重新保存，或将图片转换为 JPG/PNG 后再发送。');
+  }
+}
+
 export async function uploadChatImage(file: File, sessionId: number): Promise<{ imageUrl: string; imagePath: string }> {
-  if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
-  const bitmap = await createImageBitmap(file);
+  if (file.type && !file.type.startsWith('image/')) throw new Error('请选择图片文件');
+  const decoded = await decodeChatImage(file);
   let maxSide = 1280;
   let quality = 0.78;
-  let canvas = document.createElement('canvas');
+  const canvas = document.createElement('canvas');
   let imageData = '';
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const context = canvas.getContext('2d');
-    if (!context) {
-      bitmap.close();
-      throw new Error('无法处理这张图片');
+  try {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const scale = Math.min(1, maxSide / Math.max(decoded.width, decoded.height));
+      canvas.width = Math.max(1, Math.round(decoded.width * scale));
+      canvas.height = Math.max(1, Math.round(decoded.height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('无法处理这张图片');
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(decoded.source, 0, 0, canvas.width, canvas.height);
+      imageData = canvas.toDataURL('image/webp', quality);
+      if (imageData.length <= 3_500_000) break;
+      maxSide = Math.round(maxSide * 0.8);
+      quality = Math.max(0.58, quality - 0.08);
     }
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    imageData = canvas.toDataURL('image/webp', quality);
-    if (imageData.length <= 3_500_000) break;
-    maxSide = Math.round(maxSide * 0.8);
-    quality = Math.max(0.58, quality - 0.08);
+  } finally {
+    decoded.cleanup();
   }
-  bitmap.close();
 
   if (!imageData || imageData.length > 3_500_000) {
     throw new Error('这张图片太大了，请换一张图片再试。');
