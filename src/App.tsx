@@ -322,7 +322,7 @@ export default function App() {
   };
 
   // Send message to backend
-  const handleSendMessage = async (text: string) => {
+  const handleSendMessage = async (text: string, imageUrl?: string) => {
     if (chatSendLockRef.current) return;
     chatSendLockRef.current = true;
 
@@ -333,6 +333,7 @@ export default function App() {
       requestId,
       sender: 'user',
       text,
+      imageUrl,
       timestamp: Date.now(),
       status: 'sending',
     };
@@ -341,7 +342,7 @@ export default function App() {
     setIsLoading(true);
 
     try {
-      const { reply, reasoning } = await sendChatMessage(text, settings.sessionId, requestId);
+      const { reply, reasoning } = await sendChatMessage(text, settings.sessionId, requestId, imageUrl);
 
       // Random matching mood based on tea response
       const randomMood = AI_MOODS[Math.floor(Math.random() * AI_MOODS.length)];
@@ -416,7 +417,7 @@ export default function App() {
     setIsLoading(true);
 
     try {
-      const { reply, reasoning } = await sendChatMessage(targetMsg.text, settings.sessionId, requestId);
+      const { reply, reasoning } = await sendChatMessage(targetMsg.text, settings.sessionId, requestId, targetMsg.imageUrl);
 
       const randomMood = AI_MOODS[Math.floor(Math.random() * AI_MOODS.length)];
       setSettings((prev) => ({ ...prev, teaCurrentMood: randomMood }));
@@ -517,15 +518,21 @@ export default function App() {
       try {
         const history = await fetchChatHistory(sessionId);
         if (switchToken !== sessionSwitchTokenRef.current) return;
-        const restored: Message[] = history.map((item, index) => ({
-          id: item.request_id || `history-${sessionId}-${index}-${item.created_at}`,
-          requestId: item.request_id || undefined,
-          sender: item.role === 'user' ? 'user' : 'tea',
-          text: item.content,
-          reasoning: item.reasoning_content || undefined,
-          timestamp: new Date(item.created_at).getTime(),
-          status: 'sent',
-        }));
+        const restored: Message[] = history.map((item, index) => {
+          const imageMatch = item.role === 'user'
+            ? item.content.match(/^\\[\\[TEA_IMAGE:(https:\\/\\/[^\\]]+)\\]\\]\\n?([\\s\\S]*)$/)
+            : null;
+          return {
+            id: item.request_id || `history-${sessionId}-${index}-${item.created_at}`,
+            requestId: item.request_id || undefined,
+            sender: item.role === 'user' ? 'user' : 'tea',
+            text: imageMatch ? imageMatch[2] : item.content,
+            imageUrl: imageMatch?.[1],
+            reasoning: item.reasoning_content || undefined,
+            timestamp: new Date(item.created_at).getTime(),
+            status: 'sent' as const,
+          };
+        });
         setMessages(restored.length ? restored : [{
           id: `welcome-${sessionId}`,
           sender: 'tea',
