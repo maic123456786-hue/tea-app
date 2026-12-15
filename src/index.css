@@ -55,3 +55,33 @@
     animation: none;
   }
 }
+
+
+/* Consistent soft glass treatment for the app's translucent white surfaces. */
+:where(
+  [class~="bg-white/95"],
+  [class~="bg-white/90"],
+  [class~="bg-white/80"],
+  [class~="bg-white/75"],
+  [class~="bg-white/70"],
+  [class~="bg-white/60"]
+) {
+  background-color: rgba(255, 255, 255, 0.48) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  backdrop-filter: blur(18px) saturate(155%);
+  border-color: rgba(255, 255, 255, 0.68);
+  box-shadow: 0 8px 24px rgba(31, 91, 67, 0.055);
+}
+
+/* A fine inner highlight gives glass panels a softer, more dimensional edge. */
+:where(
+  [class~="bg-white/95"],
+  [class~="bg-white/90"],
+  [class~="bg-white/80"],
+  [class~="bg-white/75"],
+  [class~="bg-white/70"],
+  [class~="bg-white/60"]
+) {
+  outline: 1px solid rgba(255, 255, 255, 0.18);
+  outline-offset: -1px;
+}
