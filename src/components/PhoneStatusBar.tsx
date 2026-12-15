@@ -38,18 +38,6 @@ export function PhoneStatusBar({ onLockPhone }: PhoneStatusBarProps) {
         )}
       </div>
 
-      {/* Dynamic Island / Speaker Pill */}
-      <div className="flex items-center justify-center">
-        <div className="h-4.5 w-24 bg-slate-900 rounded-full flex items-center justify-center gap-2 shadow-inner px-2">
-          {/* Camera lens */}
-          <div className="w-2.5 h-2.5 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center">
-            <div className="w-1 h-1 rounded-full bg-emerald-900/60" />
-          </div>
-          {/* Speaker slit */}
-          <div className="w-6 h-1 rounded-full bg-slate-800" />
-        </div>
-      </div>
-
       {/* Status Icons: Signal, Wifi, Battery */}
       <div className="w-14 flex items-center justify-end gap-1.5 text-slate-700">
         <span className="text-[10px] font-bold text-slate-600">5G</span>
