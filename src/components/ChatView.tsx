@@ -208,6 +208,8 @@ export function ChatView({
       .padStart(2, '0')}`;
   };
 
+  const latestAssistantMessageId = [...messages].reverse().find((message) => message.sender !== 'user')?.id;
+
   const bubbleAlpha = (settings.theme?.bubbleOpacity ?? 75) / 100;
   const primaryColor = settings.theme?.primaryColor ?? '#10b981';
 
@@ -492,7 +494,7 @@ export function ChatView({
                 }`}
               >
                 <div
-                  className={`relative ${
+                  className={`relative ${!isUser && msg.id === latestAssistantMessageId ? 'message-pop-in' : ''} ${
                     isCompact ? 'px-3.5 py-2.5 text-[13px]' : 'px-4 py-3 text-[14px]'
                   } rounded-3xl transition-all duration-150 leading-relaxed break-words backdrop-blur-md border ${
                     isUser
