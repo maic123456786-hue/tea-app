@@ -205,8 +205,11 @@ function readImageAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') resolve(reader.result);
-      else reject(new Error('无法读取这张图片文件'));
+      if (typeof reader.result === 'string') {
+        // Some Android gallery providers omit the MIME type. Keep the raw
+        // bytes and label them as generic binary for server-side detection.
+        resolve(reader.result.replace(/^data:;base64,/, 'data:application/octet-stream;base64,'));
+      } else reject(new Error('无法读取这张图片文件'));
     };
     reader.onerror = () => reject(new Error('读取图片失败，请重新选择图片'));
     reader.onabort = () => reject(new Error('图片读取已取消'));
