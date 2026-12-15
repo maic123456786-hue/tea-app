@@ -201,103 +201,34 @@ export async function fetchChatHistory(sessionId: number): Promise<Array<{
 
 const CHAT_IMAGE_API_ENDPOINT = 'https://tea-backend-one.vercel.app/chat-image';
 
-async function normalizeImageBlob(file: File): Promise<Blob> {
-  const buffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  let detectedType = '';
-  if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
-      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) detectedType = 'image/webp';
-  else if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) detectedType = 'image/jpeg';
-  else if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) detectedType = 'image/png';
-  else if (bytes.length >= 6 && String.fromCharCode(...bytes.slice(0, 3)) === 'GIF') detectedType = 'image/gif';
-  else if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(4, 8)) === 'ftyp' &&
-      ['avif', 'avis'].includes(String.fromCharCode(...bytes.slice(8, 12)))) detectedType = 'image/avif';
-  return detectedType && detectedType !== file.type
-    ? new Blob([buffer], { type: detectedType })
-    : file;
-}
-
-async function decodeChatImage(file: File): Promise<{ source: CanvasImageSource; width: number; height: number; cleanup: () => void }> {
-  const normalizedFile = await normalizeImageBlob(file);
-  // Prefer ImageBitmap, but fall back to the browser's Image decoder for
-  // formats that ImageBitmap cannot handle consistently (including some
-  // images saved from social apps).
-  if (typeof createImageBitmap === 'function') {
-    try {
-      const bitmap = await createImageBitmap(normalizedFile);
-      return {
-        source: bitmap,
-        width: bitmap.width,
-        height: bitmap.height,
-        cleanup: () => bitmap.close(),
-      };
-    } catch {
-      // Continue with the HTMLImageElement fallback below.
-    }
-  }
-
-  const objectUrl = URL.createObjectURL(normalizedFile);
-  try {
-    const image = new Image();
-    image.decoding = 'async';
-    image.src = objectUrl;
-    if (typeof image.decode === 'function') {
-      await image.decode();
-    } else {
-      await new Promise<void>((resolve, reject) => {
-        image.onload = () => resolve();
-        image.onerror = () => reject(new Error('图片解码失败'));
-      });
-    }
-    if (!image.naturalWidth || !image.naturalHeight) throw new Error('图片尺寸无效');
-    return {
-      source: image,
-      width: image.naturalWidth,
-      height: image.naturalHeight,
-      cleanup: () => URL.revokeObjectURL(objectUrl),
+function readImageAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('无法读取这张图片文件'));
     };
-  } catch {
-    URL.revokeObjectURL(objectUrl);
-    throw new Error('这张图片暂时无法读取。请尝试在微博中重新保存，或将图片转换为 JPG/PNG 后再发送。');
-  }
+    reader.onerror = () => reject(new Error('读取图片失败，请重新选择图片'));
+    reader.onabort = () => reject(new Error('图片读取已取消'));
+    reader.readAsDataURL(file);
+  });
 }
 
 export async function uploadChatImage(file: File, sessionId: number): Promise<{ imageUrl: string; imagePath: string }> {
-  if (file.type && !file.type.startsWith('image/')) throw new Error('请选择图片文件');
-  const decoded = await decodeChatImage(file);
-  let maxSide = 1280;
-  let quality = 0.78;
-  const canvas = document.createElement('canvas');
-  let imageData = '';
-
-  try {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const scale = Math.min(1, maxSide / Math.max(decoded.width, decoded.height));
-      canvas.width = Math.max(1, Math.round(decoded.width * scale));
-      canvas.height = Math.max(1, Math.round(decoded.height * scale));
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('无法处理这张图片');
-      context.clearRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(decoded.source, 0, 0, canvas.width, canvas.height);
-      imageData = canvas.toDataURL('image/webp', quality);
-      if (imageData.length <= 3_500_000) break;
-      maxSide = Math.round(maxSide * 0.8);
-      quality = Math.max(0.58, quality - 0.08);
-    }
-  } finally {
-    decoded.cleanup();
+  if (file.size > 8 * 1024 * 1024) {
+    throw new Error('图片不能超过 8MB，请选择较小的原图');
   }
 
-  if (!imageData || imageData.length > 3_500_000) {
-    throw new Error('这张图片太大了，请换一张图片再试。');
-  }
-
+  // Read the original bytes only. Do not decode or draw the image in the
+  // mobile browser; the backend normalizes formats with Sharp instead.
+  const imageData = await readImageAsDataUrl(file);
   const response = await fetch(CHAT_IMAGE_API_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId, mimeType: 'image/webp', imageData }),
+    body: JSON.stringify({ sessionId, imageData }),
   });
   const data: { imageUrl?: string; imagePath?: string; error?: string } = await response.json();
   if (!response.ok || !data.imageUrl || !data.imagePath) throw new Error(data.error || '图片上传失败');
   return { imageUrl: data.imageUrl, imagePath: data.imagePath };
+}
 }
