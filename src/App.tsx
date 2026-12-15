@@ -224,6 +224,61 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
+  // While the chat is open, periodically receive assistant messages created by
+  // background jobs. This is the in-app delivery layer for future proactive messages.
+  useEffect(() => {
+    if (activeTab !== 'chat') return;
+
+    let cancelled = false;
+    const syncAssistantMessages = async () => {
+      if (cancelled || isLoading || document.visibilityState !== 'visible') return;
+      try {
+        const history = await fetchChatHistory(settings.sessionId);
+        if (cancelled) return;
+
+        const remoteAssistantMessages: Message[] = history
+          .filter((item) => item.role === 'assistant' && typeof item.content === 'string')
+          .map((item) => ({
+            id: item.request_id
+              ? `remote-${settings.sessionId}-${item.request_id}`
+              : `remote-${settings.sessionId}-${item.created_at}`,
+            requestId: item.request_id || undefined,
+            sender: 'tea' as const,
+            text: item.content,
+            reasoning: item.reasoning_content || undefined,
+            timestamp: new Date(item.created_at).getTime(),
+            status: 'sent' as const,
+          }));
+
+        if (remoteAssistantMessages.length === 0) return;
+        setMessages((prev) => {
+          const additions = remoteAssistantMessages.filter((remote) =>
+            !prev.some((local) =>
+              local.sender === 'tea' && (
+                (remote.requestId && local.requestId === remote.requestId) ||
+                (!remote.requestId &&
+                  local.text === remote.text &&
+                  Math.abs(local.timestamp - remote.timestamp) < 10000)
+              )
+            )
+          );
+          return additions.length > 0
+            ? [...prev, ...additions].sort((a, b) => a.timestamp - b.timestamp)
+            : prev;
+        });
+      } catch (error) {
+        console.warn('同步主动消息失败:', error);
+      }
+    };
+
+    void syncAssistantMessages();
+    const pollId = window.setInterval(() => void syncAssistantMessages(), 20000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(pollId);
+    };
+  }, [activeTab, settings.sessionId, isLoading]);
+
   // Handle avatar replacement
   const handleOpenAvatarPicker = (target: 'tea' | 'user') => {
     setAvatarTarget(target);
@@ -367,6 +422,7 @@ export default function App() {
 
       const teaMsg: Message = {
         id: 'reply-' + Date.now(),
+        requestId,
         sender: 'tea',
         text: reply,
         reasoning: reasoning,
@@ -441,6 +497,7 @@ export default function App() {
 
       const teaMsg: Message = {
         id: 'reply-' + Date.now(),
+        requestId,
         sender: 'tea',
         text: reply,
         reasoning,
