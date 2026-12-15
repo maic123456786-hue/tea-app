@@ -513,7 +513,13 @@ export default function App() {
   };
 
   const handleSelectSession = async (sessionId: number) => {
-    if (sessionId === settings.sessionId || chatSendLockRef.current) return;
+    // Selecting the already-active window should still take the user back to chat.
+    // Previously this returned silently, making the only saved window appear unclickable.
+    if (sessionId === settings.sessionId) {
+      setActiveTab('chat');
+      return;
+    }
+    if (chatSendLockRef.current) return;
     const switchToken = ++sessionSwitchTokenRef.current;
     const cachedRaw = localStorage.getItem(STORAGE_KEY_MESSAGES_BY_SESSION);
     let cachedMessages: Message[] | undefined;
