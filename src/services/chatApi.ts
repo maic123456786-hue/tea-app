@@ -234,4 +234,3 @@ export async function uploadChatImage(file: File, sessionId: number): Promise<{ 
   if (!response.ok || !data.imageUrl || !data.imagePath) throw new Error(data.error || '图片上传失败');
   return { imageUrl: data.imageUrl, imagePath: data.imagePath };
 }
-}
