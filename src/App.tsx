@@ -168,13 +168,29 @@ export default function App() {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const sessionSwitchTokenRef = useRef(0);
 
-  // Open the matching chat window when a system notification is tapped.
+  // Open and hydrate the matching chat window when a system notification is tapped.
   useEffect(() => {
     const url = new URL(window.location.href);
     const requestedSession = Number(url.searchParams.get('session'));
     if (Number.isInteger(requestedSession) && requestedSession > 0) {
       setSettings((prev) => ({ ...prev, sessionId: requestedSession }));
       setActiveTab('chat');
+      void fetchChatHistory(requestedSession)
+        .then((history) => {
+          const restored: Message[] = history.map((item, index) => ({
+            id: item.request_id || `push-history-${requestedSession}-${index}-${item.created_at}`,
+            requestId: item.request_id || undefined,
+            sender: item.role === 'user' ? 'user' : 'tea',
+            text: item.content,
+            imageUrl: item.image_url,
+            imagePath: item.image_path,
+            reasoning: item.reasoning_content || undefined,
+            timestamp: new Date(item.created_at).getTime(),
+            status: 'sent' as const,
+          }));
+          setMessages(restored);
+        })
+        .catch((error) => console.warn('打开推送对应的聊天窗口失败:', error));
       url.searchParams.delete('session');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
