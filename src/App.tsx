@@ -37,7 +37,7 @@ import {
   AnniversaryData,
   AI_MOODS,
 } from './constants/assets';
-import { createChatRequestId, sendChatMessage, fetchChatSessions, createChatSession, fetchChatHistory, updateChatSessionPersona, ChatPersonaUpdate, ChatSession } from './services/chatApi';
+import { createChatRequestId, sendChatMessage, fetchChatSessions, createChatSession, fetchChatHistory, updateChatSessionPersona, updateChatProfile, ChatPersonaUpdate, ChatSession } from './services/chatApi';
 import { soundManager } from './utils/audio';
 
 const STORAGE_KEY_MESSAGES = 'tea_app_messages_v5';
@@ -314,11 +314,18 @@ export default function App() {
 
   // Handle remark edit
   const handleSaveRemark = (teaRemark: string, userName: string) => {
+    const nextUserName = userName || '茶茶';
     setSettings((prev) => ({
       ...prev,
       teaRemarkName: teaRemark,
-      userName: userName || 'tea',
+      userName: nextUserName,
     }));
+    // Save locally immediately, then sync the latest names to the backend so
+    // both normal replies and background proactive messages can use them.
+    void updateChatProfile(teaRemark, nextUserName).catch((error) => {
+      console.error('备注同步失败:', error);
+      window.alert('备注已经保存在本机，但暂时没能同步到聊天角色。请检查网络后再保存一次。');
+    });
   };
 
   // Handle refresh AI thought
