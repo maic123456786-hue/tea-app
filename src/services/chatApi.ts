@@ -143,6 +143,18 @@ export interface ChatPersonaUpdate {
   persona_relationship: string;
 }
 
+const PROFILE_API_ENDPOINT = 'https://tea-backend-one.vercel.app/profile';
+
+export async function updateChatProfile(aiRemarkName: string, userRemarkName: string): Promise<void> {
+  const response = await fetch(PROFILE_API_ENDPOINT, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ aiRemarkName, userRemarkName }),
+  });
+  const data: { error?: string } = await response.json();
+  if (!response.ok) throw new Error(data.error || '备注同步失败');
+}
+
 const SESSIONS_API_ENDPOINT = 'https://tea-backend-one.vercel.app/sessions';
 const HISTORY_API_ENDPOINT = 'https://tea-backend-one.vercel.app/history';
 
