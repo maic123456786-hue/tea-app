@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
   Volume2,
   VolumeX,
@@ -20,11 +20,14 @@ import {
   Palette,
   Sliders,
   MessageSquare,
+  Bell,
+  BellRing,
 } from 'lucide-react';
 import { AppSettings, Message, ThemePresetKey } from '../types';
 import { ChatPersonaUpdate, ChatSession } from '../services/chatApi';
 import { soundManager } from '../utils/audio';
 import { THEME_COLOR_PRESETS } from '../constants/assets';
+import { getPushConfig, savePushSubscription, removePushSubscription } from '../services/pushNotifications';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -66,6 +69,78 @@ export function SettingsView({
   const [personaRelationship, setPersonaRelationship] = useState('');
   const [savingPersona, setSavingPersona] = useState(false);
   const [personaError, setPersonaError] = useState('');
+  const [pushStatus, setPushStatus] = useState<'checking' | 'enabled' | 'disabled' | 'denied' | 'unsupported'>('checking');
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushError, setPushError] = useState('');
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      setPushStatus('unsupported');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      setPushStatus('denied');
+      return;
+    }
+    let active = true;
+    navigator.serviceWorker.getRegistration('/')
+      .then((registration) => registration?.pushManager.getSubscription())
+      .then((subscription) => {
+        if (active) setPushStatus(subscription ? 'enabled' : 'disabled');
+      })
+      .catch(() => {
+        if (active) setPushStatus('disabled');
+      });
+    return () => { active = false; };
+  }, []);
+
+  const handleTogglePush = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushError('');
+    try {
+      if (pushStatus === 'enabled') {
+        const registration = await navigator.serviceWorker.getRegistration('/');
+        const subscription = await registration?.pushManager.getSubscription();
+        if (subscription) {
+          await removePushSubscription(subscription.endpoint);
+          await subscription.unsubscribe();
+        }
+        setPushStatus('disabled');
+        return;
+      }
+
+      const config = await getPushConfig();
+      if (!config.enabled || !config.publicKey) {
+        throw new Error('手机推送服务还在准备中，请稍后再试。');
+      }
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        setPushStatus(permission === 'denied' ? 'denied' : 'disabled');
+        throw new Error(permission === 'denied' ? '你之前禁止了通知权限，请在浏览器设置中允许茶窝通知。' : '需要允许通知权限才能收到主动消息。');
+      }
+      const registration = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        const padding = '='.repeat((4 - config.publicKey.length % 4) % 4);
+        const base64 = (config.publicKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+        const raw = window.atob(base64);
+        const applicationServerKey = new Uint8Array(raw.length);
+        for (let index = 0; index < raw.length; index += 1) applicationServerKey[index] = raw.charCodeAt(index);
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey,
+        });
+      }
+      await savePushSubscription(subscription.toJSON());
+      setPushStatus('enabled');
+    } catch (error) {
+      setPushError(error instanceof Error ? error.message : '手机推送设置失败，请稍后重试。');
+    } finally {
+      setPushBusy(false);
+    }
+  };
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
   const chatWallpaperInputRef = useRef<HTMLInputElement>(null);
 
@@ -688,6 +763,38 @@ export function SettingsView({
               )}
             </div>
           )}
+        </div>
+
+        {/* Android 系统推送通知 */}
+        <div className="bg-white/80 backdrop-blur-md rounded-3xl p-4 border border-emerald-100 shadow-xs space-y-3">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              {pushStatus === 'enabled' ? <BellRing className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-slate-800">手机主动消息通知</p>
+              <p className="text-[11px] text-slate-400">张舟或其他角色主动发消息时，在手机通知栏提醒你</p>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs text-slate-600">
+              {pushStatus === 'checking' ? '正在检查通知状态…'
+                : pushStatus === 'enabled' ? '已开启 · 可以接收手机通知'
+                : pushStatus === 'denied' ? '通知权限已被浏览器禁止'
+                : pushStatus === 'unsupported' ? '当前浏览器不支持系统推送'
+                : '尚未开启手机通知'}
+            </span>
+            <button
+              type="button"
+              onClick={handleTogglePush}
+              disabled={pushBusy || pushStatus === 'checking' || pushStatus === 'unsupported' || pushStatus === 'denied'}
+              className={`shrink-0 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${pushStatus === 'enabled' ? 'bg-slate-100 text-slate-600' : 'bg-emerald-500 text-white'} disabled:opacity-50`}
+            >
+              {pushBusy ? '处理中…' : pushStatus === 'enabled' ? '关闭通知' : '开启通知'}
+            </button>
+          </div>
+          {pushError && <p className="text-[11px] leading-5 text-rose-500">{pushError}</p>}
+          {pushStatus === 'denied' && <p className="text-[11px] leading-5 text-slate-400">可在 Android 浏览器的「网站设置 → 通知」中重新允许茶窝。</p>}
         </div>
 
         {/* 交互音效体验 */}
