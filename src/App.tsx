@@ -313,19 +313,16 @@ export default function App() {
   };
 
   // Handle remark edit
-  const handleSaveRemark = (teaRemark: string, userName: string) => {
-    const nextUserName = userName || '茶茶';
+  const handleSaveRemark = async (teaRemark: string, userName: string) => {
+    const nextUserName = userName.trim() || '茶茶';
+    // Wait for the backend to confirm the update before closing the modal.
+    // Every following chat and proactive message reads this shared profile.
+    await updateChatProfile(teaRemark, nextUserName);
     setSettings((prev) => ({
       ...prev,
       teaRemarkName: teaRemark,
       userName: nextUserName,
     }));
-    // Save locally immediately, then sync the latest names to the backend so
-    // both normal replies and background proactive messages can use them.
-    void updateChatProfile(teaRemark, nextUserName).catch((error) => {
-      console.error('备注同步失败:', error);
-      window.alert('备注已经保存在本机，但暂时没能同步到聊天角色。请检查网络后再保存一次。');
-    });
   };
 
   // Handle refresh AI thought
