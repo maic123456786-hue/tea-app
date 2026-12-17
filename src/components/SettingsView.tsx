@@ -130,7 +130,7 @@ export function SettingsView({
         for (let index = 0; index < raw.length; index += 1) applicationServerKey[index] = raw.charCodeAt(index);
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey,
+          applicationServerKey: applicationServerKey as BufferSource,
         });
       }
       await savePushSubscription(subscription.toJSON());
