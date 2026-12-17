@@ -168,6 +168,18 @@ export default function App() {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const sessionSwitchTokenRef = useRef(0);
 
+  // Open the matching chat window when a system notification is tapped.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const requestedSession = Number(url.searchParams.get('session'));
+    if (Number.isInteger(requestedSession) && requestedSession > 0) {
+      setSettings((prev) => ({ ...prev, sessionId: requestedSession }));
+      setActiveTab('chat');
+      url.searchParams.delete('session');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+  }, []);
+
   // Save settings on change
   useEffect(() => {
     try {
